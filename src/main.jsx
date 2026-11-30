@@ -4590,7 +4590,7 @@ function StatistiquesCorrelation({
       if (l.r > optLag.r) optLag = l;
     });
 
-    // Cumuls pluviométriques glissants sur k mois (k = 1, 2, 3, 6) pour Figure 7.8
+    // Cumuls pluviométriques glissants sur k mois (k = 1, 2, 3, 6)
     const calcRollingSum = (arr, k) => {
       const res = [];
       for (let i = k - 1; i < arr.length; i++) {
@@ -4939,20 +4939,16 @@ function StatistiquesCorrelation({
         <>
           {/* Grille 3 Colonnes : 3 Figures strictement alignées côte à côte sur une seule ligne */}
           <div className="charts-grid-3">
-            {/* Graphique 2 : Profil des Délais (Lag 0 à Lag 3) — Figure 7.6 */}
+            {/* Graphique 2 : Profil des Délais (Lag 0 à Lag 3) */}
             <div className="panel" style={{ padding: "18px", backgroundColor: "var(--bg-panel)" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
                 <h4 style={{ margin: 0, fontSize: "13px", fontWeight: "800", color: "var(--text-main)" }}>
                   <Icons.Clock style={{ width: 14, height: 14, display: "inline-block", verticalAlign: "-2px", marginRight: "6px", color: "#16a34a" }} /> Profil des Délais (Lag 0 à 3)
                 </h4>
-                <span style={{ fontSize: "10px", fontWeight: "750", color: "var(--primary)", background: "rgba(31, 78, 121, 0.1)", padding: "2px 7px", borderRadius: "4px" }}>
-                  Figure 7.6
-                </span>
               </div>
               <p style={{ fontSize: "11px", color: "var(--text-muted)", margin: "4px 0 14px 0" }}>
                 Corrélation selon le délai après les pluies (pic à Lag optimal)
               </p>
-
               <div style={{ width: "100%", height: 220 }}>
                 <ResponsiveContainer width="100%" height="100%">
                   <RechartsBarChart data={correlationData.lagProfiles} margin={{ top: 10, right: 15, left: 0, bottom: 15 }}>
@@ -4976,16 +4972,13 @@ function StatistiquesCorrelation({
               </div>
             </div>
 
-            {/* Graphique 3 : Nuage de Points & Régression Linéaire — Figure 7.5 */}
+            {/* Graphique 3 : Nuage de Points & Régression Linéaire */}
             <div className="panel" style={{ padding: "18px", backgroundColor: "var(--bg-panel)" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
                 <h4 style={{ margin: 0, fontSize: "13px", fontWeight: "800", color: "var(--text-main)" }}>
                   <Icons.TrendingUp style={{ width: 14, height: 14, display: "inline-block", verticalAlign: "-2px", marginRight: "6px", color: "#2563eb" }} /> Sensibilité Linéaire : Pluie (t-1) vs NDVI
                 </h4>
                 <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
-                  <span style={{ fontSize: "10px", fontWeight: "750", color: "#2563eb", background: "rgba(37, 99, 235, 0.1)", padding: "2px 7px", borderRadius: "4px" }}>
-                    Figure 7.5
-                  </span>
                   <span style={{ fontSize: "11px", fontWeight: "800", color: "#2563eb", background: "rgba(37, 99, 235, 0.1)", padding: "2px 8px", borderRadius: "4px" }}>
                     R² = {correlationData.r2}%
                   </span>
@@ -5026,16 +5019,13 @@ function StatistiquesCorrelation({
               </div>
             </div>
 
-            {/* Graphique 4 : Fenêtres de Cumul Glissant k (1, 2, 3 et 6 mois) — Figure 7.8 */}
+            {/* Graphique 4 : Fenêtres de Cumul Glissant k (1, 2, 3 et 6 mois) */}
             <div className="panel" style={{ padding: "18px", backgroundColor: "var(--bg-panel)", border: "1.5px solid rgba(22, 163, 74, 0.3)" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
                 <h4 style={{ margin: 0, fontSize: "13px", fontWeight: "800", color: "var(--text-main)" }}>
                   <Icons.Stats style={{ width: 14, height: 14, display: "inline-block", verticalAlign: "-2px", marginRight: "6px", color: "#16a34a" }} /> Cumul Glissant k (1, 2, 3, 6 mois)
                 </h4>
                 <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
-                  <span style={{ fontSize: "10px", fontWeight: "750", color: "#16a34a", background: "rgba(22, 163, 74, 0.12)", padding: "2px 7px", borderRadius: "4px" }}>
-                    Figure 7.8
-                  </span>
                   <span style={{ fontSize: "11px", fontWeight: "800", color: "#16a34a", background: "rgba(22, 163, 74, 0.12)", padding: "2px 8px", borderRadius: "4px" }}>
                     k* = 3 mois
                   </span>
@@ -5078,7 +5068,6 @@ function StatistiquesCorrelation({
               </div>
             </div>
           </div>
-
           {/* Guide Méthodologique & Formules Scientifiques de Corrélation */}
           <div className="formula-card" style={{ marginTop: "4px" }}>
             <div className="formula-card-header">
