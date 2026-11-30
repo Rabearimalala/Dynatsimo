@@ -7208,13 +7208,18 @@ function Carte({
   const [ndviOpacity, setNdviOpacity] = React.useState(0.85);
   const [useGeoServerWms, setUseGeoServerWms] = React.useState(false);
   const [isGeoServerAvailable, setIsGeoServerAvailable] = React.useState(false);
-  const geoserverUrl = "/geoserver";
+  const geoserverUrl =
+    import.meta.env.VITE_GEOSERVER_URL ||
+    (import.meta.env.DEV ? "/geoserver" : "https://data.madatlas.mg/geoserver");
 
-  // Vérification de la disponibilité de GeoServer en arrière-plan
+  // Vérification de la disponibilité de GeoServer en arrière-plan (endpoint WMS public)
   React.useEffect(() => {
-    fetch(`${geoserverUrl}/rest/about/version.json`)
+    const isCrossOrigin = geoserverUrl.startsWith("http");
+    fetch(`${geoserverUrl}/dynatsimo/wms?service=WMS&request=GetCapabilities`, {
+      mode: isCrossOrigin ? "no-cors" : "cors",
+    })
       .then((res) => {
-        if (res.ok) {
+        if (res.ok || res.type === "opaque") {
           setIsGeoServerAvailable(true);
         } else {
           setIsGeoServerAvailable(false);
@@ -7225,7 +7230,7 @@ function Carte({
         setIsGeoServerAvailable(false);
         setUseGeoServerWms(false);
       });
-  }, []);
+  }, [geoserverUrl]);
   const [showCommunesLayer, setShowCommunesLayer] = React.useState(true);
   const [communeOverlayStyle, setCommuneOverlayStyle] = React.useState("borders_only"); // 'borders_only' | 'light_tint'
   const [isPlayingTimeline, setIsPlayingTimeline] = React.useState(false);
@@ -8280,7 +8285,7 @@ function Carte({
                   isGeoServerAvailable ? (
                     <><Icons.CircleDot style={{ width: 11, height: 11, color: "#16a34a" }} /> Connecté à GeoServer (WMS)</>
                   ) : (
-                    <><Icons.Alert style={{ width: 12, height: 12, color: "#eab308" }} /> GeoServer non détecté (port 8080)</>
+                    <><Icons.Alert style={{ width: 12, height: 12, color: "#eab308" }} /> GeoServer non joint (data.madatlas.mg)</>
                   )
                 ) : (
                   <><Icons.Check style={{ width: 12, height: 12, color: "#16a34a" }} /> Mode images PNG locales (319 rasters 250m)</>
@@ -8543,7 +8548,7 @@ function Carte({
                   isGeoServerAvailable ? (
                     <><Icons.CircleDot style={{ width: 11, height: 11, color: "#16a34a" }} /> Connecté à GeoServer</>
                   ) : (
-                    <><Icons.Alert style={{ width: 12, height: 12, color: "#eab308" }} /> GeoServer local non joint (port 8080)</>
+                    <><Icons.Alert style={{ width: 12, height: 12, color: "#eab308" }} /> GeoServer non joint (data.madatlas.mg)</>
                   )
                 ) : (
                   <><Icons.Check style={{ width: 12, height: 12, color: "#16a34a" }} /> Mode images Web PNG optimisées</>
@@ -9334,17 +9339,17 @@ function Carte({
                   <WMSTileLayer
                     key={`wms-ndvi-${activePeriod.year}-${activePeriod.month}`}
                     url={`${geoserverUrl}/dynatsimo/wms`}
-                    layers={`dynatsimo:ndvi_class_${activePeriod.year}_${String(activePeriod.month).padStart(2, "0")}`}
+                    layers={`dynatsimo:ndvi_modis_${activePeriod.year}_${String(activePeriod.month).padStart(2, "0")}`}
                     format="image/png"
                     transparent={true}
                     version="1.1.1"
-                    styles="dynatsimo:ndvi_modis_6classes"
+                    styles="dynatsimo:ndvi_6classes_style"
                     params={{
-                      layers: `dynatsimo:ndvi_class_${activePeriod.year}_${String(activePeriod.month).padStart(2, "0")}`,
+                      layers: `dynatsimo:ndvi_modis_${activePeriod.year}_${String(activePeriod.month).padStart(2, "0")}`,
                       format: "image/png",
                       transparent: true,
                       version: "1.1.1",
-                      styles: "dynatsimo:ndvi_modis_6classes",
+                      styles: "dynatsimo:ndvi_6classes_style",
                     }}
                     opacity={ndviOpacity}
                     zIndex={10}
@@ -9361,16 +9366,16 @@ function Carte({
               )}
 
               {/* Raster CHIRPS Précipitations GeoServer WMS en mode Isohyètes */}
-              {mapSubItem === "precip" && typeCarte === "Isohyètes" && useGeoServerWms && selectedYear && (
+              {mapSubItem === "precip" && typeCarte === "Isohyètes" && useGeoServerWms && typePeriode === "Mensuel" && selectedYears[0] && (
                 <WMSTileLayer
-                  key={`wms-chirps-${selectedYear}-${selectedMonth || 1}`}
+                  key={`wms-chirps-${selectedYears[0]}-${monthNumMap[selectedMonth] || 1}`}
                   url={`${geoserverUrl}/dynatsimo/wms`}
                   params={{
-                    layers: "dynatsimo:chirps_latest",
+                    layers: `dynatsimo:chirps_${selectedYears[0]}_${String(monthNumMap[selectedMonth] || 1).padStart(2, "0")}`,
                     format: "image/png",
                     transparent: true,
                     version: "1.1.1",
-                    styles: "",
+                    styles: "dynatsimo:chirps_style",
                   }}
                   opacity={0.8}
                   zIndex={8}

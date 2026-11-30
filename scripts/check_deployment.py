@@ -27,6 +27,12 @@ from sqlalchemy import text
 ROOT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT_DIR / "scripts"))
 
+try:
+    from dotenv import load_dotenv
+    load_dotenv(ROOT_DIR / ".env")
+except ImportError:
+    pass
+
 
 def check_python_packages():
     print("\n[1/4] VÉRIFICATION DES MODULES PYTHON :")
@@ -79,37 +85,42 @@ def check_postgres():
 
 def check_geoserver():
     print("\n[3/4] VÉRIFICATION GEOSERVER :")
-    gs_url = os.getenv("GEOSERVER_URL", "http://localhost:8080/geoserver").rstrip("/")
-    user = os.getenv("GEOSERVER_USER", "admin")
+    gs_url = os.getenv("GEOSERVER_URL", "https://data.madatlas.mg/geoserver").rstrip("/")
+    user = os.getenv("GEOSERVER_USER", "frabearimalala")
     pwd = os.getenv("GEOSERVER_PASSWORD", "geoserver")
-    ws = os.getenv("GEOSERVER_WORKSPACE", "donnees_dynatsimo")
+    ws = os.getenv("GEOSERVER_WORKSPACE", "dynatsimo")
     auth = HTTPBasicAuth(user, pwd)
 
     try:
         # Test accès général
-        r = requests.get(f"{gs_url}/rest/about/version.json", auth=auth, timeout=5)
-        if r.status_code == 401:
-            auth = HTTPBasicAuth("admin", "geoserver")
-            user = "admin"
-            r = requests.get(f"{gs_url}/rest/about/version.json", auth=auth, timeout=5)
+        r = requests.get(f"{gs_url}/rest/about/version.json", auth=auth, timeout=10)
         if r.status_code != 200:
             print(f"  ❌ GeoServer inaccessible ou authentification rejetée ({r.status_code}).")
             return False
         print(f"  ✓ Connexion GeoServer ({gs_url}) : OK (Utilisateur : {user})")
 
         # Test workspace
-        r_ws = requests.get(f"{gs_url}/rest/workspaces/{ws}.json", auth=auth, timeout=5)
+        r_ws = requests.get(f"{gs_url}/rest/workspaces/{ws}.json", auth=auth, timeout=10)
         if r_ws.status_code == 200:
             print(f"  ✓ Espace de travail '{ws}' : Présent et actif.")
         else:
             print(f"  ⚠ Espace de travail '{ws}' : Non trouvé (sera créé automatiquement).")
 
-        # Test couches
-        r_layers = requests.get(f"{gs_url}/rest/workspaces/{ws}/coveragestores.json", auth=auth, timeout=5)
+        # Test couches raster (CoverageStores)
+        r_layers = requests.get(f"{gs_url}/rest/workspaces/{ws}/coveragestores.json", auth=auth, timeout=10)
         if r_layers.status_code == 200:
-            stores = r_layers.json().get("coverageStores", {}).get("coverageStore", [])
+            cs_node = r_layers.json().get("coverageStores")
+            stores = cs_node.get("coverageStore", []) if isinstance(cs_node, dict) else []
             count = len(stores) if isinstance(stores, list) else (1 if stores else 0)
-            print(f"  ✓ Couches WMS publiées dans '{ws}' : {count} couche(s).")
+            print(f"  ✓ Couches raster WMS publiées dans '{ws}' : {count} couche(s).")
+
+        # Test entrepôts vecteurs (DataStores)
+        r_ds = requests.get(f"{gs_url}/rest/workspaces/{ws}/datastores.json", auth=auth, timeout=10)
+        if r_ds.status_code == 200:
+            ds_node = r_ds.json().get("dataStores")
+            dstores = ds_node.get("dataStore", []) if isinstance(ds_node, dict) else []
+            ds_count = len(dstores) if isinstance(dstores, list) else (1 if dstores else 0)
+            print(f"  ✓ Entrepôts vecteurs / BDD dans '{ws}' : {ds_count} entrepôt(s).")
 
         return True
     except Exception as e:

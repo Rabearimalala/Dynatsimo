@@ -356,47 +356,35 @@ def compute_multiyear_correlation(
 # ==============================================================================
 
 def geoserver_publish(files_to_publish: List[Tuple[Path, str, str]]) -> int:
-    """Publie un ensemble de rasters et leurs styles dans GeoServer."""
+    """Publie un ensemble de rasters et leurs styles dans GeoServer via geoserver_publisher."""
     try:
-        url = f"{GEOSERVER_URL}/rest/about/version.json"
-        res = requests.get(url, auth=AUTH, headers=HEADERS_JSON, timeout=5)
-        if res.status_code != 200:
-            print("⚠ GeoServer non accessible.")
+        import geoserver_publisher as gp
+    except ImportError:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("geoserver_publisher", Path(__file__).parent / "geoserver_publisher.py")
+        if not spec or not spec.loader:
+            print("⚠ Module geoserver_publisher.py introuvable.")
             return 0
-    except Exception:
+        gp = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gp)
+
+    if not gp.test_connection():
         print("⚠ GeoServer non accessible.")
         return 0
 
-    # Workspace
-    w_url = f"{GEOSERVER_URL}/rest/workspaces/{WORKSPACE}.json"
-    if requests.get(w_url, auth=AUTH, headers=HEADERS_JSON).status_code == 404:
-        requests.post(f"{GEOSERVER_URL}/rest/workspaces", data=f"<workspace><name>{WORKSPACE}</name></workspace>", headers=HEADERS_XML, auth=AUTH)
-
-    # Styles
-    styles = {
-        "style_relation_ndvi_chirps_5classes": SLD_RELATION_5CLASSES,
-        "style_correlation_ndvi_chirps": SLD_CORRELATION,
-        "style_lag_optimal": SLD_LAG,
-    }
-    for s_name, sld in styles.items():
-        st_url = f"{GEOSERVER_URL}/rest/workspaces/{WORKSPACE}/styles/{s_name}.json"
-        if requests.get(st_url, auth=AUTH, headers=HEADERS_JSON).status_code == 404:
-            requests.post(f"{GEOSERVER_URL}/rest/workspaces/{WORKSPACE}/styles?name={s_name}", data=sld.encode("utf-8"), headers=HEADERS_SLD, auth=AUTH)
+    gp.ensure_workspace()
+    gp.ensure_style("style_relation_ndvi_chirps_5classes", gp.SLD_RELATION_5CLASSES)
+    gp.ensure_style("style_correlation_ndvi_chirps", gp.SLD_CORRELATION)
+    gp.ensure_style("style_lag_optimal", gp.SLD_LAG)
+    gp.ensure_style("style_pvalue_significativite", gp.SLD_PVALUE)
+    gp.ensure_style("style_regression_slope", gp.SLD_SLOPE)
 
     published = 0
     for tif_path, store_name, style_name in files_to_publish:
         if not tif_path.exists():
             continue
-        c_url = f"{GEOSERVER_URL}/rest/workspaces/{WORKSPACE}/coveragestores/{store_name}/file.geotiff?configure=first&coverageName={store_name}"
-        with open(tif_path, "rb") as f:
-            r = requests.put(c_url, data=f, headers={"Content-Type": "image/tiff"}, auth=AUTH, timeout=120)
-        if r.status_code in (200, 201):
-            if style_name:
-                l_url = f"{GEOSERVER_URL}/rest/layers/{WORKSPACE}:{store_name}.xml"
-                l_pay = f"<layer><defaultStyle><name>{WORKSPACE}:{style_name}</name><workspace>{WORKSPACE}</workspace></defaultStyle><opaque>false</opaque></layer>"
-                requests.put(l_url, data=l_pay, headers=HEADERS_XML, auth=AUTH)
+        if gp.publish_geotiff(tif_path, store_name, default_style=style_name, category="ndvi_chirps"):
             published += 1
-            print(f"  ✓ GeoServer : {WORKSPACE}:{store_name} publié.")
     return published
 
 

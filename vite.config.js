@@ -1,4 +1,5 @@
 const apiPort = Number(process.env.DYNATSIMO_API_PORT || 8000);
+const geoserverTarget = process.env.GEOSERVER_PROXY_TARGET || "https://data.madatlas.mg";
 
 export default {
   server: {
@@ -8,8 +9,9 @@ export default {
         changeOrigin: true,
       },
       "/geoserver": {
-        target: "http://127.0.0.1:8080",
+        target: geoserverTarget,
         changeOrigin: true,
+        secure: true,
       },
     },
   },
