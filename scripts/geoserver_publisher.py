@@ -19,13 +19,16 @@ import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-# Force UTF-8 on Windows
+# Force UTF-8 and line buffering on Windows
 if sys.platform == "win32":
-    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
+elif hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(line_buffering=True)
 
 import requests
 from requests.adapters import HTTPAdapter
 from requests.auth import HTTPBasicAuth
+from urllib3.util.retry import Retry
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 try:
@@ -56,12 +59,13 @@ _THREAD_LOCAL = threading.local()
 
 
 def _get_session() -> requests.Session:
-    """Retourne une session HTTP persistante par thread (keep-alive + pool)."""
+    """Retourne une session HTTP persistante par thread (keep-alive + retries)."""
     sess = getattr(_THREAD_LOCAL, "session", None)
     if sess is None:
         sess = requests.Session()
         sess.auth = AUTH
-        adapter = HTTPAdapter(pool_connections=16, pool_maxsize=16)
+        retry = Retry(total=3, connect=3, read=3, backoff_factor=2, status_forcelist=[502, 503, 504])
+        adapter = HTTPAdapter(pool_connections=16, pool_maxsize=16, max_retries=retry)
         sess.mount("http://", adapter)
         sess.mount("https://", adapter)
         _THREAD_LOCAL.session = sess
@@ -361,7 +365,7 @@ def test_connection() -> bool:
     """Vérifie la connexion et l'authentification avec GeoServer."""
     try:
         url = f"{GEOSERVER_URL}/rest/about/version.json"
-        res = _get_session().get(url, headers=HEADERS_JSON, timeout=10)
+        res = _get_session().get(url, headers=HEADERS_JSON, timeout=30)
         if res.status_code == 200:
             print(f"✓ Connecté avec succès à GeoServer ({GEOSERVER_URL}) en tant que '{GS_USER}'.")
             return True
@@ -380,14 +384,14 @@ def ensure_workspace() -> bool:
     """Vérifie que le workspace existe, sinon le crée avec son Namespace URI."""
     sess = _get_session()
     url = f"{GEOSERVER_URL}/rest/workspaces/{WORKSPACE}.json"
-    res = sess.get(url, headers=HEADERS_JSON, timeout=15)
+    res = sess.get(url, headers=HEADERS_JSON, timeout=45)
     if res.status_code == 404:
         print(f"→ Création de l'espace de travail '{WORKSPACE}'...")
         payload = f"<workspace><name>{WORKSPACE}</name></workspace>"
-        create_res = sess.post(f"{GEOSERVER_URL}/rest/workspaces", data=payload, headers=HEADERS_XML, timeout=15)
+        create_res = sess.post(f"{GEOSERVER_URL}/rest/workspaces", data=payload, headers=HEADERS_XML, timeout=45)
         if create_res.status_code in (200, 201):
             ns_payload = f"<namespace><prefix>{WORKSPACE}</prefix><uri>{NAMESPACE_URI}</uri></namespace>"
-            sess.put(f"{GEOSERVER_URL}/rest/namespaces/{WORKSPACE}", data=ns_payload, headers=HEADERS_XML, timeout=15)
+            sess.put(f"{GEOSERVER_URL}/rest/namespaces/{WORKSPACE}", data=ns_payload, headers=HEADERS_XML, timeout=45)
             print(f"✓ Espace de travail '{WORKSPACE}' créé avec Namespace URI '{NAMESPACE_URI}'.")
             return True
         print(f"❌ Échec de création du workspace : {create_res.status_code} - {create_res.text}")
@@ -402,11 +406,11 @@ def ensure_style(style_name: str, sld_body: str, update_existing: bool = False) 
     """Vérifie ou téléverse un style SLD dans le workspace."""
     sess = _get_session()
     url = f"{GEOSERVER_URL}/rest/workspaces/{WORKSPACE}/styles/{style_name}.json"
-    res = sess.get(url, headers=HEADERS_JSON, timeout=15)
+    res = sess.get(url, headers=HEADERS_JSON, timeout=45)
     if res.status_code == 404:
         print(f"→ Création du style SLD '{style_name}' dans '{WORKSPACE}'...")
         create_url = f"{GEOSERVER_URL}/rest/workspaces/{WORKSPACE}/styles?name={style_name}"
-        res_post = sess.post(create_url, data=sld_body.encode("utf-8"), headers=HEADERS_SLD, timeout=15)
+        res_post = sess.post(create_url, data=sld_body.encode("utf-8"), headers=HEADERS_SLD, timeout=45)
         if res_post.status_code in (200, 201):
             print(f"✓ Style '{style_name}' publié avec succès.")
             return True
@@ -415,7 +419,7 @@ def ensure_style(style_name: str, sld_body: str, update_existing: bool = False) 
     elif res.status_code == 200:
         if update_existing:
             put_url = f"{GEOSERVER_URL}/rest/workspaces/{WORKSPACE}/styles/{style_name}"
-            sess.put(put_url, data=sld_body.encode("utf-8"), headers=HEADERS_SLD, timeout=15)
+            sess.put(put_url, data=sld_body.encode("utf-8"), headers=HEADERS_SLD, timeout=45)
         print(f"✓ Style '{style_name}' déjà existant.")
         return True
     return False
@@ -632,11 +636,8 @@ def export_precipitation_geopackage(output_path: Path = GPKG_EXPORT_PATH) -> Pat
         engine,
     )
     precip_df["commune_id"] = precip_df["commune_id"].astype(str).str.strip().str.upper()
-    precip_df["date_"] = pd.to_datetime(
-        precip_df["year"].astype(str) + "-" + precip_df["month"].astype(str).str.zfill(2) + "-01"
-    )
-    gpd.GeoDataFrame(precip_df).to_file(output_path, layer="precipitation", driver="GPKG")
-    print(f"  ✓ Table 'precipitation' : {len(precip_df):,} relevés exportés.")
+    precip_df["date_"] = precip_df["year"].astype(str) + "-" + precip_df["month"].astype(str).str.zfill(2) + "-01"
+    precip_df["precip"] = precip_df["precip"].round(2)
 
     # Agrégation annuelle par commune
     annual_df = (
@@ -644,39 +645,63 @@ def export_precipitation_geopackage(output_path: Path = GPKG_EXPORT_PATH) -> Pat
         .agg(precip_annuelle=("precip", "sum"), nb_mois=("precip", "count"))
     )
     annual_df["precip_annuelle"] = annual_df["precip_annuelle"].round(2)
-    annual_df["date_"] = pd.to_datetime(annual_df["year"].astype(str) + "-01-01")
-    gpd.GeoDataFrame(annual_df).to_file(output_path, layer="precipitation_annuelle", driver="GPKG")
-    print(f"  ✓ Table 'precipitation_annuelle' : {len(annual_df):,} bilans annuels exportés.")
+    annual_df["date_"] = annual_df["year"].astype(str) + "-01-01"
 
-    # Tables relation NDVI-CHIRPS si présentes
-    with engine.connect() as conn:
-        has_corr = conn.execute(text("SELECT to_regclass('public.correlation_ndvi_chirps')")).scalar() is not None
-        has_rel = conn.execute(text("SELECT to_regclass('public.relation_ndvi_chirps_mensuelle')")).scalar() is not None
+    # Table corrélation NDVI-CHIRPS si présente
+    with engine.connect() as conn_pg:
+        has_corr = conn_pg.execute(text("SELECT to_regclass('public.correlation_ndvi_chirps')")).scalar() is not None
 
+    corr_df = None
     if has_corr:
         corr_df = pd.read_sql("SELECT * FROM public.correlation_ndvi_chirps", engine)
         if "date_mise_a_jour" in corr_df.columns:
             corr_df["date_mise_a_jour"] = corr_df["date_mise_a_jour"].astype(str)
         corr_df["commune_id"] = corr_df["commune_id"].astype(str).str.strip().str.upper()
-        gpd.GeoDataFrame(corr_df).to_file(output_path, layer="correlation_ndvi_chirps", driver="GPKG")
+
+    # Écriture compacte via SQLite + Index essentiels + Vues spatiales GeoPackage
+    conn = sqlite3.connect(output_path)
+    conn.execute(
+        """
+        CREATE TABLE precipitation (
+          fid INTEGER PRIMARY KEY AUTOINCREMENT,
+          commune_id TEXT,
+          year INTEGER,
+          month INTEGER,
+          date_ DATETIME,
+          precip REAL
+        )
+        """
+    )
+    conn.executemany(
+        "INSERT INTO precipitation (commune_id, year, month, date_, precip) VALUES (?, ?, ?, ?, ?)",
+        precip_df[["commune_id", "year", "month", "date_", "precip"]].itertuples(index=False, name=None),
+    )
+    print(f"  ✓ Table 'precipitation' : {len(precip_df):,} relevés exportés.")
+
+    conn.execute(
+        """
+        CREATE TABLE precipitation_annuelle (
+          fid INTEGER PRIMARY KEY AUTOINCREMENT,
+          commune_id TEXT,
+          year INTEGER,
+          date_ DATETIME,
+          precip_annuelle REAL,
+          nb_mois INTEGER
+        )
+        """
+    )
+    conn.executemany(
+        "INSERT INTO precipitation_annuelle (commune_id, year, date_, precip_annuelle, nb_mois) VALUES (?, ?, ?, ?, ?)",
+        annual_df[["commune_id", "year", "date_", "precip_annuelle", "nb_mois"]].itertuples(index=False, name=None),
+    )
+    print(f"  ✓ Table 'precipitation_annuelle' : {len(annual_df):,} bilans annuels exportés.")
+
+    if has_corr and corr_df is not None:
+        corr_df.to_sql("correlation_ndvi_chirps", conn, if_exists="replace", index=True, index_label="fid")
         print(f"  ✓ Table 'correlation_ndvi_chirps' : {len(corr_df)} lignes exportées.")
 
-    if has_rel:
-        rel_df = pd.read_sql("SELECT * FROM public.relation_ndvi_chirps_mensuelle", engine)
-        rel_df["commune_id"] = rel_df["commune_id"].astype(str).str.strip().str.upper()
-        rel_df["date_"] = pd.to_datetime(
-            rel_df["annee"].astype(str) + "-" + rel_df["mois"].astype(str).str.zfill(2) + "-01"
-        )
-        gpd.GeoDataFrame(rel_df).to_file(output_path, layer="relation_ndvi_chirps_mensuelle", driver="GPKG")
-        print(f"  ✓ Table 'relation_ndvi_chirps_mensuelle' : {len(rel_df):,} lignes exportées.")
-
-    # Index SQLite + Vues spatiales GeoPackage
-    conn = sqlite3.connect(output_path)
     conn.execute("CREATE INDEX IF NOT EXISTS idx_communes_pcode ON communes(adm3_pcode)")
-    conn.execute("CREATE INDEX IF NOT EXISTS idx_precip_cid ON precipitation(commune_id)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_precip_date ON precipitation(date_)")
-    conn.execute("CREATE INDEX IF NOT EXISTS idx_precip_ym ON precipitation(year, month)")
-    conn.execute("CREATE INDEX IF NOT EXISTS idx_annual_cid ON precipitation_annuelle(commune_id)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_annual_date ON precipitation_annuelle(date_)")
 
     meta_row = conn.execute(
@@ -734,23 +759,9 @@ def export_precipitation_geopackage(output_path: Path = GPKG_EXPORT_PATH) -> Pat
             JOIN communes c ON c.adm3_pcode = r.commune_id
             """,
         )
-    if has_rel:
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_rel_cid ON relation_ndvi_chirps_mensuelle(commune_id)")
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_rel_date ON relation_ndvi_chirps_mensuelle(date_)")
-        _register_view(
-            "relation_ndvi_chirps_mensuelle_communes",
-            "Relation mensuelle NDVI-CHIRPS par commune",
-            """
-            SELECT r.fid AS fid, c.geom AS geom, r.commune_id, c.adm3_en AS commune,
-                   c.adm2_en AS district, c.adm1_en AS region, r.annee, r.mois, r.date_,
-                   r.saison, r.precip_mm, r.ndvi, r.ndvi_reference, r.anomalie_precip_mm,
-                   r.anomalie_ndvi, r.classe_relation
-            FROM relation_ndvi_chirps_mensuelle r
-            JOIN communes c ON c.adm3_pcode = r.commune_id
-            """,
-        )
 
     conn.commit()
+    conn.execute("VACUUM")
     conn.close()
     size_mb = output_path.stat().st_size / (1024 * 1024)
     print(f"✓ GeoPackage généré : {output_path} ({size_mb:.2f} MB)")
@@ -773,10 +784,10 @@ def sync_precipitation_db(force_rebuild: bool = True) -> bool:
         return False
 
     sess = _get_session()
-    ensure_style("style_communes_dynatsimo", SLD_COMMUNES, update_existing=True)
-    ensure_style("style_precipitation_communes", SLD_PRECIP_MENSUELLE, update_existing=True)
-    ensure_style("style_precipitation_annuelle", SLD_PRECIP_ANNUELLE, update_existing=True)
-    ensure_style("style_correlation_communes", SLD_CORR_COMMUNES, update_existing=True)
+    ensure_style("style_communes_dynatsimo", SLD_COMMUNES, update_existing=False)
+    ensure_style("style_precipitation_communes", SLD_PRECIP_MENSUELLE, update_existing=False)
+    ensure_style("style_precipitation_annuelle", SLD_PRECIP_ANNUELLE, update_existing=False)
+    ensure_style("style_correlation_communes", SLD_CORR_COMMUNES, update_existing=False)
 
     remote_rel_path = f"data/{WORKSPACE}/dynatsimo_precipitation.gpkg"
     store_name = "dynatsimo_precipitation_db"
@@ -787,7 +798,7 @@ def sync_precipitation_db(force_rebuild: bool = True) -> bool:
             f"{GEOSERVER_URL}/rest/resource/{remote_rel_path}",
             data=f,
             headers={"Content-Type": "application/geopackage+sqlite3"},
-            timeout=180,
+            timeout=900,
         )
     if res_put.status_code not in (200, 201):
         print(f"❌ Échec du téléversement GeoPackage : {res_put.status_code} - {res_put.text[:200]}")
@@ -834,11 +845,10 @@ def sync_precipitation_db(force_rebuild: bool = True) -> bool:
             available = set(avail_list)
 
     layers_config = [
-        ("communes", "Communes du Grand Sud de Madagascar (242 communes)", "style_communes_dynatsimo", False),
+        ("communes", "Communes du Grand Sud de Madagascar", "style_communes_dynatsimo", False),
         ("precipitation_communes", "Précipitations mensuelles CHIRPS par commune (1981-2026)", "style_precipitation_communes", True),
         ("precipitation_annuelle_communes", "Précipitations annuelles par commune (1981-2026)", "style_precipitation_annuelle", True),
         ("correlation_ndvi_chirps_communes", "Corrélation NDVI vs CHIRPS par commune", "style_correlation_communes", False),
-        ("relation_ndvi_chirps_mensuelle_communes", "Relation mensuelle NDVI-CHIRPS par commune", "style_communes_dynatsimo", True),
     ]
 
     for ft_name, title, style_name, has_time in layers_config:
