@@ -11466,7 +11466,7 @@ function TableauExplorer({
             ) : datasetType === "vegetation" ? (
               <><Icons.Leaf /> Données Végétation & Écorégions (MODIS — Campagne {selectedVegSeason})</>
             ) : (
-              <><Icons.Stats /> Données de Corrélation Pluie / Végétation (NDVI / CHIRPS — Lags & R²)</>
+              <><Icons.Stats /> Données de Corrélation Pluie / Végétation</>
             )}
           </span>
 
