@@ -1,7 +1,7 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
-import { MapContainer, TileLayer, WMSTileLayer, GeoJSON, useMap, Popup, ImageOverlay, Rectangle } from "react-leaflet";
+import { MapContainer, TileLayer, WMSTileLayer, GeoJSON, useMap, Popup, Rectangle } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import {
@@ -7206,32 +7206,9 @@ function Carte({
   const [ndviYear, setNdviYear] = React.useState(initialNdviPeriod.year);
   const [ndviMonth, setNdviMonth] = React.useState(initialNdviPeriod.month);
   const [ndviOpacity, setNdviOpacity] = React.useState(0.85);
-  const [useGeoServerWms, setUseGeoServerWms] = React.useState(false);
-  const [isGeoServerAvailable, setIsGeoServerAvailable] = React.useState(false);
   const geoserverUrl =
     import.meta.env.VITE_GEOSERVER_URL ||
     (import.meta.env.DEV ? "/geoserver" : "https://data.madatlas.mg/geoserver");
-
-  // Vérification de la disponibilité de GeoServer en arrière-plan (endpoint WMS public)
-  React.useEffect(() => {
-    const isCrossOrigin = geoserverUrl.startsWith("http");
-    fetch(`${geoserverUrl}/dynatsimo/wms?service=WMS&request=GetCapabilities`, {
-      mode: isCrossOrigin ? "no-cors" : "cors",
-    })
-      .then((res) => {
-        if (res.ok || res.type === "opaque") {
-          setIsGeoServerAvailable(true);
-          setUseGeoServerWms(true);
-        } else {
-          setIsGeoServerAvailable(false);
-          setUseGeoServerWms(false);
-        }
-      })
-      .catch(() => {
-        setIsGeoServerAvailable(false);
-        setUseGeoServerWms(false);
-      });
-  }, [geoserverUrl]);
   const [showCommunesLayer, setShowCommunesLayer] = React.useState(true);
   const [communeOverlayStyle, setCommuneOverlayStyle] = React.useState("borders_only"); // 'borders_only' | 'light_tint'
   const [isPlayingTimeline, setIsPlayingTimeline] = React.useState(false);
@@ -8271,29 +8248,6 @@ function Carte({
               </div>
             </div>
 
-            {/* Sélecteur de Source Raster : PNG local vs GeoServer WMS */}
-            <div className="layer-toggle-group" style={{ marginTop: "8px", padding: "8px 10px", background: "var(--bg-secondary, #f8fafc)", borderRadius: "6px", border: "1px solid var(--border-color, #e2e8f0)" }}>
-              <label className="layer-toggle-label" style={{ fontWeight: 600, fontSize: "11.5px", display: "flex", justifyContent: "space-between", alignItems: "center", cursor: "pointer" }}>
-                <span>Source : Flux GeoServer WMS</span>
-                <input
-                  type="checkbox"
-                  checked={useGeoServerWms}
-                  onChange={(e) => setUseGeoServerWms(e.target.checked)}
-                />
-              </label>
-              <div style={{ fontSize: "10.5px", color: useGeoServerWms ? "#16a34a" : "#64748b", marginTop: "3px", display: "flex", alignItems: "center", gap: "4px" }}>
-                {useGeoServerWms ? (
-                  isGeoServerAvailable ? (
-                    <><Icons.CircleDot style={{ width: 11, height: 11, color: "#16a34a" }} /> Connecté à GeoServer (WMS)</>
-                  ) : (
-                    <><Icons.Alert style={{ width: 12, height: 12, color: "#eab308" }} /> GeoServer non joint (data.madatlas.mg)</>
-                  )
-                ) : (
-                  <><Icons.Check style={{ width: 12, height: 12, color: "#16a34a" }} /> Mode images PNG locales (319 rasters 250m)</>
-                )}
-              </div>
-            </div>
-
             {/* Superposition de la Couche Communes */}
             <div className="layer-toggle-group">
               <label className="layer-toggle-label">
@@ -8532,29 +8486,6 @@ function Carte({
                 onChange={(e) => setNdviChirpsOpacity(parseFloat(e.target.value))}
                 style={{ width: "100%", accentColor: "var(--primary)", marginTop: "4px" }}
               />
-            </div>
-
-            {/* Source GeoServer WMS */}
-            <div className="layer-toggle-group" style={{ marginTop: "8px", padding: "8px 10px", background: "var(--bg-secondary, #f8fafc)", borderRadius: "6px", border: "1px solid var(--border-color, #e2e8f0)" }}>
-              <label className="layer-toggle-label" style={{ fontWeight: 600, fontSize: "11.5px", display: "flex", justifyContent: "space-between", alignItems: "center", cursor: "pointer" }}>
-                <span>Flux GeoServer WMS</span>
-                <input
-                  type="checkbox"
-                  checked={useGeoServerWms}
-                  onChange={(e) => setUseGeoServerWms(e.target.checked)}
-                />
-              </label>
-              <div style={{ fontSize: "10.5px", color: useGeoServerWms ? "#16a34a" : "#64748b", marginTop: "3px" }}>
-                {useGeoServerWms ? (
-                  isGeoServerAvailable ? (
-                    <><Icons.CircleDot style={{ width: 11, height: 11, color: "#16a34a" }} /> Connecté à GeoServer</>
-                  ) : (
-                    <><Icons.Alert style={{ width: 12, height: 12, color: "#eab308" }} /> GeoServer non joint (data.madatlas.mg)</>
-                  )
-                ) : (
-                  <><Icons.Check style={{ width: 12, height: 12, color: "#16a34a" }} /> Mode images Web PNG optimisées</>
-                )}
-              </div>
             </div>
 
             {/* Superposition communes */}
@@ -9241,161 +9172,111 @@ function Carte({
                 resetTrigger={resetTrigger}
               />
 
-              {/* Raster Relation & Corrélation NDVI-CHIRPS Overlay */}
+              {/* Raster Relation & Corrélation NDVI-CHIRPS Overlay (GeoServer WMS) */}
               {mapSubItem === "ndvi_chirps" && (
                 ndviChirpsViewMode === "monthly" && activeNdviChirpsPeriod ? (
-                  useGeoServerWms ? (
-                    <WMSTileLayer
-                      key={`wms-ndvi-chirps-${activeNdviChirpsPeriod.year}-${activeNdviChirpsPeriod.month}`}
-                      url={`${geoserverUrl}/dynatsimo/wms`}
-                      layers={`dynatsimo:ndvi_chirps_${activeNdviChirpsPeriod.year}_${String(activeNdviChirpsPeriod.month).padStart(2, "0")}`}
-                      format="image/png"
-                      transparent={true}
-                      version="1.1.1"
-                      styles="dynatsimo:style_relation_ndvi_chirps_5classes"
-                      params={{
-                        layers: `dynatsimo:ndvi_chirps_${activeNdviChirpsPeriod.year}_${String(activeNdviChirpsPeriod.month).padStart(2, "0")}`,
-                        format: "image/png",
-                        transparent: true,
-                        version: "1.1.1",
-                        styles: "dynatsimo:style_relation_ndvi_chirps_5classes",
-                      }}
-                      opacity={ndviChirpsOpacity}
-                      zIndex={10}
-                    />
-                  ) : (
-                    <ImageOverlay
-                      key={`rel-${activeNdviChirpsPeriod.key}`}
-                      url={activeNdviChirpsPeriod.pngUrl}
-                      bounds={activeNdviChirpsPeriod.bounds || ndviBounds}
-                      opacity={ndviChirpsOpacity}
-                      zIndex={10}
-                    />
-                  )
-                ) : ndviChirpsViewMode === "lag0" ? (
-                  useGeoServerWms ? (
-                    <WMSTileLayer
-                      key="wms-ndvi-chirps-lag0"
-                      url={`${geoserverUrl}/dynatsimo/wms`}
-                      layers="dynatsimo:ndvi_chirps_correlation_lag0"
-                      format="image/png"
-                      transparent={true}
-                      version="1.1.1"
-                      styles="dynatsimo:style_correlation_ndvi_chirps"
-                      params={{
-                        layers: "dynatsimo:ndvi_chirps_correlation_lag0",
-                        format: "image/png",
-                        transparent: true,
-                        version: "1.1.1",
-                        styles: "dynatsimo:style_correlation_ndvi_chirps",
-                      }}
-                      opacity={ndviChirpsOpacity}
-                      zIndex={10}
-                    />
-                  ) : (
-                    <ImageOverlay
-                      key="rel-global-lag0"
-                      url="/data/raster/ndvi_chirps/global/ndvi_chirps_correlation_lag0.png"
-                      bounds={activeNdviChirpsPeriod?.bounds || ndviBounds}
-                      opacity={ndviChirpsOpacity}
-                      zIndex={10}
-                    />
-                  )
-                ) : ndviChirpsViewMode === "lag1" ? (
-                  useGeoServerWms ? (
-                    <WMSTileLayer
-                      key="wms-ndvi-chirps-lag1"
-                      url={`${geoserverUrl}/dynatsimo/wms`}
-                      layers="dynatsimo:ndvi_chirps_correlation_lag1"
-                      format="image/png"
-                      transparent={true}
-                      version="1.1.1"
-                      styles="dynatsimo:style_correlation_ndvi_chirps"
-                      params={{
-                        layers: "dynatsimo:ndvi_chirps_correlation_lag1",
-                        format: "image/png",
-                        transparent: true,
-                        version: "1.1.1",
-                        styles: "dynatsimo:style_correlation_ndvi_chirps",
-                      }}
-                      opacity={ndviChirpsOpacity}
-                      zIndex={10}
-                    />
-                  ) : (
-                    <ImageOverlay
-                      key="rel-global-lag1"
-                      url="/data/raster/ndvi_chirps/global/ndvi_chirps_correlation_lag1.png"
-                      bounds={activeNdviChirpsPeriod?.bounds || ndviBounds}
-                      opacity={ndviChirpsOpacity}
-                      zIndex={10}
-                    />
-                  )
-                ) : (
-                  useGeoServerWms ? (
-                    <WMSTileLayer
-                      key="wms-ndvi-chirps-lag-opt"
-                      url={`${geoserverUrl}/dynatsimo/wms`}
-                      layers="dynatsimo:ndvi_chirps_lag_optimal"
-                      format="image/png"
-                      transparent={true}
-                      version="1.1.1"
-                      styles="dynatsimo:style_lag_optimal"
-                      params={{
-                        layers: "dynatsimo:ndvi_chirps_lag_optimal",
-                        format: "image/png",
-                        transparent: true,
-                        version: "1.1.1",
-                        styles: "dynatsimo:style_lag_optimal",
-                      }}
-                      opacity={ndviChirpsOpacity}
-                      zIndex={10}
-                    />
-                  ) : (
-                    <ImageOverlay
-                      key="rel-global-lag-opt"
-                      url="/data/raster/ndvi_chirps/global/ndvi_chirps_lag_optimal.png"
-                      bounds={activeNdviChirpsPeriod?.bounds || ndviBounds}
-                      opacity={ndviChirpsOpacity}
-                      zIndex={10}
-                    />
-                  )
-                )
-              )}
-
-              {/* Raster NDVI 6-Classes Overlay (GeoServer WMS avec fallback ImageOverlay) */}
-              {mapSubItem === "ndvi_classes" && activePeriod && (
-                useGeoServerWms ? (
                   <WMSTileLayer
-                    key={`wms-ndvi-${activePeriod.year}-${activePeriod.month}`}
+                    key={`wms-ndvi-chirps-${activeNdviChirpsPeriod.year}-${activeNdviChirpsPeriod.month}`}
                     url={`${geoserverUrl}/dynatsimo/wms`}
-                    layers={`dynatsimo:ndvi_modis_${activePeriod.year}_${String(activePeriod.month).padStart(2, "0")}`}
+                    layers={`dynatsimo:ndvi_chirps_${activeNdviChirpsPeriod.year}_${String(activeNdviChirpsPeriod.month).padStart(2, "0")}`}
                     format="image/png"
                     transparent={true}
                     version="1.1.1"
-                    styles="dynatsimo:ndvi_6classes_style"
+                    styles="dynatsimo:style_relation_ndvi_chirps_5classes"
                     params={{
-                      layers: `dynatsimo:ndvi_modis_${activePeriod.year}_${String(activePeriod.month).padStart(2, "0")}`,
+                      layers: `dynatsimo:ndvi_chirps_${activeNdviChirpsPeriod.year}_${String(activeNdviChirpsPeriod.month).padStart(2, "0")}`,
                       format: "image/png",
                       transparent: true,
                       version: "1.1.1",
-                      styles: "dynatsimo:ndvi_6classes_style",
+                      styles: "dynatsimo:style_relation_ndvi_chirps_5classes",
                     }}
-                    opacity={ndviOpacity}
+                    opacity={ndviChirpsOpacity}
+                    zIndex={10}
+                  />
+                ) : ndviChirpsViewMode === "lag0" ? (
+                  <WMSTileLayer
+                    key="wms-ndvi-chirps-lag0"
+                    url={`${geoserverUrl}/dynatsimo/wms`}
+                    layers="dynatsimo:ndvi_chirps_correlation_lag0"
+                    format="image/png"
+                    transparent={true}
+                    version="1.1.1"
+                    styles="dynatsimo:style_correlation_ndvi_chirps"
+                    params={{
+                      layers: "dynatsimo:ndvi_chirps_correlation_lag0",
+                      format: "image/png",
+                      transparent: true,
+                      version: "1.1.1",
+                      styles: "dynatsimo:style_correlation_ndvi_chirps",
+                    }}
+                    opacity={ndviChirpsOpacity}
+                    zIndex={10}
+                  />
+                ) : ndviChirpsViewMode === "lag1" ? (
+                  <WMSTileLayer
+                    key="wms-ndvi-chirps-lag1"
+                    url={`${geoserverUrl}/dynatsimo/wms`}
+                    layers="dynatsimo:ndvi_chirps_correlation_lag1"
+                    format="image/png"
+                    transparent={true}
+                    version="1.1.1"
+                    styles="dynatsimo:style_correlation_ndvi_chirps"
+                    params={{
+                      layers: "dynatsimo:ndvi_chirps_correlation_lag1",
+                      format: "image/png",
+                      transparent: true,
+                      version: "1.1.1",
+                      styles: "dynatsimo:style_correlation_ndvi_chirps",
+                    }}
+                    opacity={ndviChirpsOpacity}
                     zIndex={10}
                   />
                 ) : (
-                  <ImageOverlay
-                    key={activePeriod.key}
-                    url={activePeriod.pngUrl}
-                    bounds={activePeriod.bounds || ndviBounds}
-                    opacity={ndviOpacity}
+                  <WMSTileLayer
+                    key="wms-ndvi-chirps-lag-opt"
+                    url={`${geoserverUrl}/dynatsimo/wms`}
+                    layers="dynatsimo:ndvi_chirps_lag_optimal"
+                    format="image/png"
+                    transparent={true}
+                    version="1.1.1"
+                    styles="dynatsimo:style_lag_optimal"
+                    params={{
+                      layers: "dynatsimo:ndvi_chirps_lag_optimal",
+                      format: "image/png",
+                      transparent: true,
+                      version: "1.1.1",
+                      styles: "dynatsimo:style_lag_optimal",
+                    }}
+                    opacity={ndviChirpsOpacity}
                     zIndex={10}
                   />
                 )
               )}
 
+              {/* Raster NDVI 6-Classes Overlay (GeoServer WMS) */}
+              {mapSubItem === "ndvi_classes" && activePeriod && (
+                <WMSTileLayer
+                  key={`wms-ndvi-${activePeriod.year}-${activePeriod.month}`}
+                  url={`${geoserverUrl}/dynatsimo/wms`}
+                  layers={`dynatsimo:ndvi_modis_${activePeriod.year}_${String(activePeriod.month).padStart(2, "0")}`}
+                  format="image/png"
+                  transparent={true}
+                  version="1.1.1"
+                  styles="dynatsimo:ndvi_6classes_style"
+                  params={{
+                    layers: `dynatsimo:ndvi_modis_${activePeriod.year}_${String(activePeriod.month).padStart(2, "0")}`,
+                    format: "image/png",
+                    transparent: true,
+                    version: "1.1.1",
+                    styles: "dynatsimo:ndvi_6classes_style",
+                  }}
+                  opacity={ndviOpacity}
+                  zIndex={10}
+                />
+              )}
+
               {/* Raster CHIRPS Précipitations GeoServer WMS en mode Isohyètes */}
-              {mapSubItem === "precip" && typeCarte === "Isohyètes" && useGeoServerWms && typePeriode === "Mensuel" && selectedYears[0] && (
+              {mapSubItem === "precip" && typeCarte === "Isohyètes" && typePeriode === "Mensuel" && selectedYears[0] && (
                 <WMSTileLayer
                   key={`wms-chirps-${selectedYears[0]}-${monthNumMap[selectedMonth] || 1}`}
                   url={`${geoserverUrl}/dynatsimo/wms`}
