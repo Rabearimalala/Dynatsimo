@@ -11464,7 +11464,7 @@ function TableauExplorer({
             {datasetType === "precip" ? (
               <><Icons.Rain /> Données Pluviométrie & Déficit (CHIRPS — {selectedPrecipYear})</>
             ) : datasetType === "vegetation" ? (
-              <><Icons.Leaf /> Données Végétation & Écorégions )</>
+              <><Icons.Leaf /> Données Végétation & Écorégions (Campagne {selectedVegSeason})</>
             ) : (
               <><Icons.Stats /> Données de Corrélation Pluie / Végétation</>
             )}
