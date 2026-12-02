@@ -16,6 +16,7 @@ import re
 import sqlite3
 import sys
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
@@ -37,9 +38,9 @@ try:
 except ImportError:
     pass
 
-CHIRPS_DIR = ROOT_DIR / "CHIRPS_data"
+CHIRPS_DIR = Path(os.getenv("DYNATSIMO_CHIRPS_DIR", str(ROOT_DIR / "CHIRPS_data")))
 ISOHYETES_DIR = CHIRPS_DIR / "isohyetes"
-MODIS_DIR = ROOT_DIR / "NDVI_MODIS"
+MODIS_DIR = Path(os.getenv("DYNATSIMO_NDVI_DIR", str(ROOT_DIR / "NDVI_MODIS")))
 NDVI_CHIRPS_DIR = ROOT_DIR / "NDVI_CHIRPS"
 GPKG_EXPORT_PATH = ROOT_DIR / "public" / "data" / "dynatsimo_precipitation.gpkg"
 
@@ -500,47 +501,46 @@ def publish_geotiff(
         with open(file_path, "rb") as f:
             res_put = sess.put(resource_url, data=f, headers={"Content-Type": "image/tiff"}, timeout=120)
 
+        if res_put.status_code == 403:
+            raise RuntimeError("HTTP 403 (WAF/CrowdSec) lors du téléversement — arrêt immédiat.")
+
         if res_put.status_code in (200, 201):
-            # 2. Créer ou mettre à jour le CoverageStore pointant sur file:data/...
-            cs_url = f"{GEOSERVER_URL}/rest/workspaces/{WORKSPACE}/coveragestores/{store_name}.json"
-            cs_exists = sess.get(cs_url, headers=HEADERS_JSON, timeout=15).status_code == 200
-            if not cs_exists:
-                cs_xml = f"""<coverageStore>
-                  <name>{store_name}</name>
-                  <workspace>{WORKSPACE}</workspace>
-                  <enabled>true</enabled>
-                  <type>GeoTIFF</type>
-                  <url>file:{remote_rel_path}</url>
-                </coverageStore>"""
-                cs_res = sess.post(
-                    f"{GEOSERVER_URL}/rest/workspaces/{WORKSPACE}/coveragestores",
-                    data=cs_xml,
-                    headers=HEADERS_XML,
-                    timeout=30,
-                )
-                if cs_res.status_code not in (200, 201):
-                    print(f"  ❌ Échec CoverageStore '{store_name}' : {cs_res.status_code} - {cs_res.text[:150]}")
-                    return False
+            # 2. Créer directement le CoverageStore (sans GET préalable pour éviter des 404 CrowdSec)
+            cs_xml = f"""<coverageStore>
+              <name>{store_name}</name>
+              <workspace>{WORKSPACE}</workspace>
+              <enabled>true</enabled>
+              <type>GeoTIFF</type>
+              <url>file:{remote_rel_path}</url>
+            </coverageStore>"""
+            cs_res = sess.post(
+                f"{GEOSERVER_URL}/rest/workspaces/{WORKSPACE}/coveragestores",
+                data=cs_xml,
+                headers=HEADERS_XML,
+                timeout=45,
+            )
+            if cs_res.status_code == 403:
+                raise RuntimeError("HTTP 403 (WAF/CrowdSec) sur CoverageStore — arrêt immédiat.")
+            if cs_res.status_code not in (200, 201, 409):
+                print(f"  ❌ Échec CoverageStore '{store_name}' : {cs_res.status_code} - {cs_res.text[:150]}")
+                return False
 
             # 3. Publier la Coverage (nativeName = store_name car le fichier s'appelle {store_name}.tif)
-            cov_check = sess.get(
-                f"{GEOSERVER_URL}/rest/workspaces/{WORKSPACE}/coveragestores/{store_name}/coverages/{store_name}.json",
-                headers=HEADERS_JSON,
-                timeout=15,
+            cov_xml = f"<coverage><name>{store_name}</name><nativeName>{store_name}</nativeName><enabled>true</enabled></coverage>"
+            cov_res = sess.post(
+                f"{GEOSERVER_URL}/rest/workspaces/{WORKSPACE}/coveragestores/{store_name}/coverages",
+                data=cov_xml,
+                headers=HEADERS_XML,
+                timeout=45,
             )
-            if cov_check.status_code != 200:
-                cov_xml = f"<coverage><name>{store_name}</name><nativeName>{store_name}</nativeName><enabled>true</enabled></coverage>"
-                cov_res = sess.post(
-                    f"{GEOSERVER_URL}/rest/workspaces/{WORKSPACE}/coveragestores/{store_name}/coverages",
-                    data=cov_xml,
-                    headers=HEADERS_XML,
-                    timeout=30,
-                )
-                if cov_res.status_code not in (200, 201):
-                    print(f"  ❌ Échec Coverage '{store_name}' : {cov_res.status_code} - {cov_res.text[:150]}")
-                    return False
+            if cov_res.status_code == 403:
+                raise RuntimeError("HTTP 403 (WAF/CrowdSec) sur Coverage — arrêt immédiat.")
+            if cov_res.status_code not in (200, 201, 409):
+                print(f"  ❌ Échec Coverage '{store_name}' : {cov_res.status_code} - {cov_res.text[:150]}")
+                return False
 
             _configure_published_layer(sess, store_name, default_style, categorical=categorical)
+            time.sleep(0.3)
             return True
 
         # Fallback: file.geotiff classique
@@ -580,11 +580,15 @@ def _publish_batch(tasks: list[tuple[Path, str, str, str]], label: str, workers:
             except Exception as exc:
                 ok = False
                 print(f"  ❌ Exception sur '{store_name}': {exc}")
+                if "403" in str(exc) or "CrowdSec" in str(exc):
+                    for pending in futures:
+                        pending.cancel()
+                    raise
             if ok:
                 published += 1
             else:
                 failed += 1
-            if idx % 50 == 0 or idx == total:
+            if idx % 25 == 0 or idx == total:
                 print(f"  ... {label}: {idx}/{total} traités ({published} OK, {failed} échec(s))")
 
     return published
@@ -908,7 +912,7 @@ def sync_geoserver(
     max_recent: int | None = None,
     sync_rasters: bool = True,
     sync_db: bool = True,
-    workers: int = 4,
+    workers: int = 1,
 ) -> bool:
     """
     Synchronise la base de données de précipitation et tous les rasters CHIRPS,
@@ -960,6 +964,7 @@ def sync_geoserver(
 
     if max_recent:
         to_publish_chirps = to_publish_chirps[-max_recent:]
+    to_publish_chirps.reverse()
     published_count += _publish_batch(to_publish_chirps, "CHIRPS", workers=workers)
 
     # 2. Traitement Isohyètes CHIRPS
@@ -973,29 +978,10 @@ def sync_geoserver(
                 to_publish_iso.append((tif, store_name, "chirps_style", "isohyetes"))
         if max_recent:
             to_publish_iso = to_publish_iso[-max_recent:]
+        to_publish_iso.reverse()
         published_count += _publish_batch(to_publish_iso, "Isohyètes", workers=workers)
 
-    # 3. Traitement NDVI MODIS
-    ndvi_raw_files = sorted([f for f in MODIS_DIR.rglob("*.tif") if "RESULTATS_6_CLASSES" not in f.parts])
-    classified_dir = MODIS_DIR / "RESULTATS_6_CLASSES"
-    ndvi_6c_files = sorted(classified_dir.rglob("*.tif")) if classified_dir.exists() else []
-
-    print(f"\n📂 Détection des rasters NDVI MODIS ({len(ndvi_raw_files)} bruts, {len(ndvi_6c_files)} classifiés)...")
-    to_publish_ndvi = []
-    target_ndvi_files = ndvi_6c_files if ndvi_6c_files else ndvi_raw_files
-    for tif in target_ndvi_files:
-        match = re.search(r"(\d{4})_(\d{2})", tif.name)
-        if match:
-            year, month = match.groups()
-            store_name = f"ndvi_modis_{year}_{month}"
-            if store_name not in existing_stores:
-                to_publish_ndvi.append((tif, store_name, "ndvi_6classes_style", "ndvi_modis"))
-
-    if max_recent:
-        to_publish_ndvi = to_publish_ndvi[-max_recent:]
-    published_count += _publish_batch(to_publish_ndvi, "NDVI MODIS", workers=workers)
-
-    # 4. Traitement des Rasters de Relation NDVI-CHIRPS
+    # 3. Traitement des Rasters de Relation NDVI-CHIRPS (rapides, ~0.5 Mo)
     if NDVI_CHIRPS_DIR.exists():
         ndvi_chirps_files = sorted(NDVI_CHIRPS_DIR.rglob("*.tif"))
         if ndvi_chirps_files:
@@ -1018,9 +1004,34 @@ def sync_geoserver(
                             break
                     to_publish_rel.append((tif, store_name, matched_style, "ndvi_chirps"))
 
+            global_rel = [x for x in to_publish_rel if not re.search(r"_\d{4}_\d{2}$", x[1])]
+            monthly_rel = [x for x in to_publish_rel if re.search(r"_\d{4}_\d{2}$", x[1])]
             if max_recent:
-                to_publish_rel = to_publish_rel[-max_recent:]
+                monthly_rel = monthly_rel[-max_recent:]
+            monthly_rel.reverse()
+            to_publish_rel = global_rel + monthly_rel
             published_count += _publish_batch(to_publish_rel, "NDVI-CHIRPS", workers=workers)
+
+    # 4. Traitement NDVI MODIS (du plus récent au plus ancien)
+    ndvi_raw_files = sorted([f for f in MODIS_DIR.rglob("*.tif") if "RESULTATS_6_CLASSES" not in f.parts])
+    classified_dir = MODIS_DIR / "RESULTATS_6_CLASSES"
+    ndvi_6c_files = sorted(classified_dir.rglob("*.tif")) if classified_dir.exists() else []
+
+    print(f"\n📂 Détection des rasters NDVI MODIS ({len(ndvi_raw_files)} bruts, {len(ndvi_6c_files)} classifiés)...")
+    to_publish_ndvi = []
+    target_ndvi_files = ndvi_6c_files if ndvi_6c_files else ndvi_raw_files
+    for tif in target_ndvi_files:
+        match = re.search(r"(\d{4})_(\d{2})", tif.name)
+        if match:
+            year, month = match.groups()
+            store_name = f"ndvi_modis_{year}_{month}"
+            if store_name not in existing_stores:
+                to_publish_ndvi.append((tif, store_name, "ndvi_6classes_style", "ndvi_modis"))
+
+    if max_recent:
+        to_publish_ndvi = to_publish_ndvi[-max_recent:]
+    to_publish_ndvi.reverse()
+    published_count += _publish_batch(to_publish_ndvi, "NDVI MODIS", workers=workers)
 
     print("\n" + "=" * 75)
     print(f"✨ SYNCHRONISATION GEOSERVER TERMINÉE : {published_count} nouvelle(s) couche(s) raster publiée(s).")
@@ -1034,7 +1045,7 @@ def main():
     parser.add_argument("--recent", type=int, default=None, help="Nombre de rasters récents à publier")
     parser.add_argument("--db-only", action="store_true", help="Synchroniser uniquement la base PostgreSQL (GeoPackage)")
     parser.add_argument("--rasters-only", action="store_true", help="Synchroniser uniquement les rasters")
-    parser.add_argument("--workers", type=int, default=4, help="Nombre de workers parallèles pour l'envoi des rasters")
+    parser.add_argument("--workers", type=int, default=1, help="Nombre de workers parallèles pour l'envoi des rasters")
     args = parser.parse_args()
 
     if args.test:

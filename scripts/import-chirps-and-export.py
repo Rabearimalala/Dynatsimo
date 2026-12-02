@@ -145,7 +145,7 @@ def first_present(*values):
 
 def parse_chirps_date(filename: str) -> tuple[int, int] | None:
     # Typical monthly CHIRPS name: chirps-v2.0.1981.01.tif
-    match = re.search(r"((?:19|20)\d{2})\.(0?[1-9]|1[0-2])", filename)
+    match = re.search(r"((?:19|20)\d{2})\.(1[0-2]|0?[1-9])(?!\d)", filename)
     if not match:
         return None
 
@@ -378,6 +378,7 @@ def import_chirps_to_postgres(engine: Engine, force_rebuild: bool = False) -> pd
 
     new_precipitation = pd.DataFrame(rows)
     if not new_precipitation.empty:
+        new_precipitation = new_precipitation.drop_duplicates(subset=["Commune_Id", "Year", "Month"], keep="last")
         new_precipitation.to_sql(
             "precipitation",
             engine,

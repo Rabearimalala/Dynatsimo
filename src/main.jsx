@@ -7221,6 +7221,7 @@ function Carte({
       .then((res) => {
         if (res.ok || res.type === "opaque") {
           setIsGeoServerAvailable(true);
+          setUseGeoServerWms(true);
         } else {
           setIsGeoServerAvailable(false);
           setUseGeoServerWms(false);
@@ -9252,6 +9253,13 @@ function Carte({
                       transparent={true}
                       version="1.1.1"
                       styles="dynatsimo:style_relation_ndvi_chirps_5classes"
+                      params={{
+                        layers: `dynatsimo:ndvi_chirps_${activeNdviChirpsPeriod.year}_${String(activeNdviChirpsPeriod.month).padStart(2, "0")}`,
+                        format: "image/png",
+                        transparent: true,
+                        version: "1.1.1",
+                        styles: "dynatsimo:style_relation_ndvi_chirps_5classes",
+                      }}
                       opacity={ndviChirpsOpacity}
                       zIndex={10}
                     />
@@ -9274,6 +9282,13 @@ function Carte({
                       transparent={true}
                       version="1.1.1"
                       styles="dynatsimo:style_correlation_ndvi_chirps"
+                      params={{
+                        layers: "dynatsimo:ndvi_chirps_correlation_lag0",
+                        format: "image/png",
+                        transparent: true,
+                        version: "1.1.1",
+                        styles: "dynatsimo:style_correlation_ndvi_chirps",
+                      }}
                       opacity={ndviChirpsOpacity}
                       zIndex={10}
                     />
@@ -9296,6 +9311,13 @@ function Carte({
                       transparent={true}
                       version="1.1.1"
                       styles="dynatsimo:style_correlation_ndvi_chirps"
+                      params={{
+                        layers: "dynatsimo:ndvi_chirps_correlation_lag1",
+                        format: "image/png",
+                        transparent: true,
+                        version: "1.1.1",
+                        styles: "dynatsimo:style_correlation_ndvi_chirps",
+                      }}
                       opacity={ndviChirpsOpacity}
                       zIndex={10}
                     />
@@ -9318,6 +9340,13 @@ function Carte({
                       transparent={true}
                       version="1.1.1"
                       styles="dynatsimo:style_lag_optimal"
+                      params={{
+                        layers: "dynatsimo:ndvi_chirps_lag_optimal",
+                        format: "image/png",
+                        transparent: true,
+                        version: "1.1.1",
+                        styles: "dynatsimo:style_lag_optimal",
+                      }}
                       opacity={ndviChirpsOpacity}
                       zIndex={10}
                     />
