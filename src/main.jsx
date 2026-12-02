@@ -1083,7 +1083,7 @@ class ErrorBoundary extends React.Component {
       return (
         <div className="state-screen" style={{ padding: "40px 20px" }}>
           <div className="state-brand">
-            <img src="/logo.png" alt="Logo Dynatsimo" className="brand-mark brand-mark-lg" />
+            <img src="/logo.jpg" alt="Logo Dynatsimo" className="brand-mark brand-mark-lg" />
             <div className="state-brand-text">
               <span className="state-brand-subtitle">PRÉCIPITATIONS & ACTIVITÉS CHLOROPHYLLIENNES</span>
             </div>
@@ -1325,7 +1325,7 @@ function App() {
     return (
       <div className="state-screen">
         <div className="state-brand">
-          <img src="/logo.png" alt="Logo Dynatsimo" className="brand-mark brand-mark-lg" />
+          <img src="/logo.jpg" alt="Logo Dynatsimo" className="brand-mark brand-mark-lg" />
           <div className="state-brand-text">
             <span className="state-brand-subtitle">PRÉCIPITATIONS & ACTIVITÉS CHLOROPHYLLIENNES</span>
           </div>
@@ -1341,7 +1341,7 @@ function App() {
     return (
       <div className="state-screen">
         <div className="state-brand">
-          <img src="/logo.png" alt="Logo Dynatsimo" className="brand-mark brand-mark-lg" />
+          <img src="/logo.jpg" alt="Logo Dynatsimo" className="brand-mark brand-mark-lg" />
           <div className="state-brand-text">
             <span className="state-brand-subtitle">PRÉCIPITATIONS & ACTIVITÉS CHLOROPHYLLIENNES</span>
           </div>
@@ -1366,7 +1366,7 @@ function App() {
         <div>
           <div className="brand">
             <div className="brand-wrapper">
-              <img src="/logo.png" alt="Logo Dynatsimo" className="brand-mark" />
+              <img src="/logo.jpg" alt="Logo Dynatsimo" className="brand-mark" />
               <div className="brand-text">
                 <span className="brand-subtitle">PRÉCIPITATIONS & ACTIVITÉS <br/> CHLOROPHYLLIENNES</span>
               </div>
